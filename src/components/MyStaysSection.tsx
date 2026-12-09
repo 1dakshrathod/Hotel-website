@@ -1,22 +1,46 @@
-import { useState, type FormEvent } from 'react';
-import { Search } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { Check, Link2, Search } from 'lucide-react';
 import { formatInr, type BookingRecord } from '../../shared/hotelData';
+import { buildFolioPath } from '../utils/urlState';
 
 interface MyStaysSectionProps {
   recentBookings: BookingRecord[];
   onBookingCancelled: (updated: BookingRecord) => void;
+  initialBookingRef?: string;
 }
 
 export function MyStaysSection({
   recentBookings,
   onBookingCancelled,
+  initialBookingRef,
 }: MyStaysSectionProps) {
-  const [lookupRef, setLookupRef] = useState('');
+  const [lookupRef, setLookupRef] = useState(initialBookingRef ?? '');
   const [lookupEmail, setLookupEmail] = useState('');
   const [lookupResult, setLookupResult] = useState<BookingRecord | null>(null);
   const [lookupError, setLookupError] = useState<string | null>(null);
   const [isSearching, setIsSearching] = useState(false);
   const [cancellingRef, setCancellingRef] = useState<string | null>(null);
+  const [copiedRef, setCopiedRef] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (initialBookingRef) {
+      setLookupRef(initialBookingRef);
+    }
+  }, [initialBookingRef]);
+
+  const handleCopyFolioUrl = async (bookingRef: string) => {
+    if (typeof window === 'undefined') return;
+    const fullUrl = `${window.location.origin}${buildFolioPath(bookingRef)}`;
+    try {
+      await navigator.clipboard.writeText(fullUrl);
+      setCopiedRef(bookingRef);
+      window.setTimeout(() => {
+        setCopiedRef((prev) => (prev === bookingRef ? null : prev));
+      }, 2000);
+    } catch {
+      // Clipboard API unavailable
+    }
+  };
 
   const handleLookup = async (e: FormEvent) => {
     e.preventDefault();
@@ -198,18 +222,37 @@ export function MyStaysSection({
                     <span className="text-xs font-mono text-[#52525B] tabular-nums">
                       Txn {booking.payment.transactionId}
                     </span>
-                    {booking.status === 'confirmed' && (
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
-                        disabled={cancellingRef === booking.bookingRef}
-                        onClick={() => handleCancel(booking)}
-                        className="px-3.5 py-2 text-xs font-medium rounded-lg border border-[#E2DFD7] text-[#991B1B] hover:bg-[#FDF6F6] transition-colors cursor-pointer disabled:opacity-50"
+                        onClick={() => void handleCopyFolioUrl(booking.bookingRef)}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-[#E2DFD7] bg-[#FAF9F6] text-[#18181B] hover:border-[#1B4332] transition-colors cursor-pointer"
                       >
-                        {cancellingRef === booking.bookingRef
-                          ? 'Cancelling...'
-                          : 'Cancel & Release Room'}
+                        {copiedRef === booking.bookingRef ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 text-[#1B4332]" />
+                            <span className="text-[#1B4332]">Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Link2 className="w-3.5 h-3.5 text-[#52525B]" />
+                            <span>Copy folio link</span>
+                          </>
+                        )}
                       </button>
-                    )}
+                      {booking.status === 'confirmed' && (
+                        <button
+                          type="button"
+                          disabled={cancellingRef === booking.bookingRef}
+                          onClick={() => handleCancel(booking)}
+                          className="px-3.5 py-2 text-xs font-medium rounded-lg border border-[#E2DFD7] text-[#991B1B] hover:bg-[#FDF6F6] transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          {cancellingRef === booking.bookingRef
+                            ? 'Cancelling...'
+                            : 'Cancel & Release Room'}
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               ))

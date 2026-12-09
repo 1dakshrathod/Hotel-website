@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
+  Check,
   CheckCircle2,
   CreditCard,
   Landmark,
+  Link2,
   Lock,
   Minus,
   Plus,
@@ -18,6 +20,7 @@ import {
   type DayAvailabilitySummary,
   type RoomCategory,
 } from '../../shared/hotelData';
+import { buildFolioPath } from '../utils/urlState';
 
 interface CheckoutPanelProps {
   rooms: RoomCategory[];
@@ -88,6 +91,19 @@ export function CheckoutPanel({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [confirmedBooking, setConfirmedBooking] = useState<BookingRecord | null>(null);
+  const [copiedFolioLink, setCopiedFolioLink] = useState(false);
+
+  const handleCopyFolioLink = async (bookingRef: string) => {
+    if (typeof window === 'undefined') return;
+    const fullUrl = `${window.location.origin}${buildFolioPath(bookingRef)}`;
+    try {
+      await navigator.clipboard.writeText(fullUrl);
+      setCopiedFolioLink(true);
+      window.setTimeout(() => setCopiedFolioLink(false), 2000);
+    } catch {
+      // Clipboard API unavailable
+    }
+  };
 
   const selectedRoom = useMemo(
     () => rooms.find((r) => r.id === selectedRoomId) ?? rooms[0],
@@ -280,13 +296,32 @@ export function CheckoutPanel({
           <p className="text-xs text-[#52525B]">
             Save folio code <span className="font-mono font-medium text-[#18181B]">{confirmedBooking.bookingRef}</span> for lookup or cancellation below.
           </p>
-          <button
-            type="button"
-            onClick={() => setConfirmedBooking(null)}
-            className="px-4 py-2 text-xs font-medium rounded-lg bg-[#1B4332] text-white hover:bg-[#143326] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            Book Another Stay
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleCopyFolioLink(confirmedBooking.bookingRef)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-[#E2DFD7] bg-[#FAF9F6] text-[#18181B] hover:border-[#1B4332] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {copiedFolioLink ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-[#1B4332]" />
+                  <span className="text-[#1B4332]">Copied folio link</span>
+                </>
+              ) : (
+                <>
+                  <Link2 className="w-3.5 h-3.5 text-[#52525B]" />
+                  <span>Copy folio link</span>
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmedBooking(null)}
+              className="px-4 py-2 text-xs font-medium rounded-lg bg-[#1B4332] text-white hover:bg-[#143326] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Book Another Stay
+            </button>
+          </div>
         </div>
       </div>
     );

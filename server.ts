@@ -22,9 +22,39 @@ import {
 const PORT = Number(process.env.PORT ?? 3000);
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
 
+function resolveSiteOrigin(req: express.Request): string {
+  const configured = process.env.APP_URL?.trim();
+  if (configured && /^https?:\/\//i.test(configured)) {
+    return configured.replace(/\/+$/, '');
+  }
+  const rawHost = req.get('host') ?? '';
+  const safeHost = /^[a-zA-Z0-9.:-]+$/.test(rawHost) ? rawHost : `localhost:${PORT}`;
+  const proto = req.protocol === 'https' ? 'https' : 'http';
+  return `${proto}://${safeHost}`;
+}
+
 async function startServer(): Promise<void> {
   const app = express();
   app.use(express.json({ limit: '100kb' }));
+
+  // Normalize trailing slashes on page routes for canonical URLs
+  app.use((req, res, next) => {
+    if (
+      req.method === 'GET' &&
+      req.path.length > 1 &&
+      req.path.endsWith('/') &&
+      !req.path.startsWith('/api/')
+    ) {
+      const cleanPath = req.path.replace(/\/+$/, '');
+      if (cleanPath.startsWith('/') && !cleanPath.startsWith('//')) {
+        const queryIdx = req.originalUrl.indexOf('?');
+        const query = queryIdx >= 0 ? req.originalUrl.slice(queryIdx) : '';
+        res.redirect(301, `${cleanPath}${query}`);
+        return;
+      }
+    }
+    next();
+  });
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, serverDate: formatDateISO(new Date()) });
@@ -138,6 +168,36 @@ async function startServer(): Promise<void> {
       const message = err instanceof Error ? err.message : 'Unable to cancel reservation.';
       res.status(400).json({ error: message });
     }
+  });
+
+  app.get('/robots.txt', (req, res) => {
+    const origin = resolveSiteOrigin(req);
+    res.type('text/plain').send(`User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: ${origin}/sitemap.xml\n`);
+  });
+
+  app.get('/sitemap.xml', (req, res) => {
+    const origin = resolveSiteOrigin(req)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&apos;');
+    const urls = [
+      '/',
+      '/suites',
+      ...ROOM_CATEGORIES.map((room) => `/suites/${room.id}`),
+      '/pure-veg-breakfast',
+      ...BREAKFAST_PLANS.map((plan) => `/pure-veg-breakfast/${plan.id}`),
+      '/availability',
+      '/my-stays',
+    ];
+    const xml = [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+      ...urls.map((route) => `  <url><loc>${origin}${route}</loc></url>`),
+      '</urlset>',
+    ].join('\n');
+    res.type('application/xml').send(xml);
   });
 
   if (!IS_PRODUCTION) {

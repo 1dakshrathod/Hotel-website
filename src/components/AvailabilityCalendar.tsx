@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Link2 } from 'lucide-react';
 import {
   formatDateISO,
   parseDateISO,
@@ -18,6 +18,7 @@ interface AvailabilityCalendarProps {
   onChangeDates: (checkIn: string, checkOut: string) => void;
   isLoading: boolean;
   lastSyncedAt: string | null;
+  sharePath?: string;
 }
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -33,10 +34,24 @@ export function AvailabilityCalendar({
   onChangeDates,
   isLoading,
   lastSyncedAt,
+  sharePath,
 }: AvailabilityCalendarProps) {
   const baseDate = useMemo(() => parseDateISO(serverDate) ?? new Date(), [serverDate]);
   const [monthOffset, setMonthOffset] = useState(0);
   const [selectionHint, setSelectionHint] = useState<'checkIn' | 'checkOut'>('checkIn');
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  const handleCopyShareLink = async () => {
+    if (!sharePath || typeof window === 'undefined') return;
+    const fullUrl = `${window.location.origin}${sharePath}`;
+    try {
+      await navigator.clipboard.writeText(fullUrl);
+      setCopiedLink(true);
+      window.setTimeout(() => setCopiedLink(false), 2000);
+    } catch {
+      // Clipboard API unavailable
+    }
+  };
 
   const displayMonth = useMemo(() => {
     return new Date(baseDate.getFullYear(), baseDate.getMonth() + monthOffset, 1);
@@ -175,11 +190,32 @@ export function AvailabilityCalendar({
             Select Your Stay Dates
           </h3>
         </div>
-        {syncedTimeLabel && (
-          <p className="text-xs text-[#52525B] tabular-nums">
-            Last synced {syncedTimeLabel}
-          </p>
-        )}
+        <div className="flex flex-wrap items-center gap-3">
+          {sharePath && (
+            <button
+              type="button"
+              onClick={() => void handleCopyShareLink()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E2DFD7] bg-[#FAF9F6] text-xs font-medium text-[#18181B] hover:border-[#1B4332] transition-colors cursor-pointer whitespace-nowrap"
+            >
+              {copiedLink ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-[#1B4332]" />
+                  <span className="text-[#1B4332]">Link copied</span>
+                </>
+              ) : (
+                <>
+                  <Link2 className="w-3.5 h-3.5 text-[#52525B]" />
+                  <span>Copy stay link</span>
+                </>
+              )}
+            </button>
+          )}
+          {syncedTimeLabel && (
+            <p className="text-xs text-[#52525B] tabular-nums">
+              Last synced {syncedTimeLabel}
+            </p>
+          )}
+        </div>
       </div>
 
       {/* Room filter tabs (interactive controls) */}

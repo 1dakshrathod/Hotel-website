@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type MouseEvent } from 'react';
 import {
   BREAKFAST_PLANS,
   BREAKFAST_TIME_SLOTS,
@@ -17,6 +17,12 @@ import { CheckoutPanel } from './components/CheckoutPanel';
 import { MyStaysSection } from './components/MyStaysSection';
 import { ResilientImage } from './components/ResilientImage';
 import { HOTEL_MEDIA } from './data/media';
+import {
+  buildAvailabilityPath,
+  parseAppUrl,
+  syncHeadMetadata,
+  type AppSectionId,
+} from './utils/urlState';
 
 interface CatalogResponse {
   serverDate: string;
@@ -42,6 +48,13 @@ function addDaysISO(baseISO: string, offset: number): string {
 
 export default function App() {
   const todayDefault = useMemo(() => formatDateISO(new Date()), []);
+  const initialRoute = useMemo(
+    () =>
+      typeof window !== 'undefined'
+        ? parseAppUrl(window.location.pathname, window.location.search, window.location.hash)
+        : { section: 'top' as AppSectionId, canonicalPath: '/' },
+    [],
+  );
 
   const [serverDate, setServerDate] = useState<string>(todayDefault);
   const [rooms, setRooms] = useState<RoomCategory[]>(ROOM_CATEGORIES);
@@ -60,15 +73,53 @@ export default function App() {
   const [isLoadingAvailability, setIsLoadingAvailability] = useState(true);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
 
-  const [selectedRoomId, setSelectedRoomId] = useState<string>(ROOM_CATEGORIES[0].id);
-  const [selectedBreakfastId, setSelectedBreakfastId] = useState<string>(
-    BREAKFAST_PLANS[0].id,
+  const [selectedRoomId, setSelectedRoomId] = useState<string>(
+    initialRoute.suiteId ?? ROOM_CATEGORIES[0].id,
   );
-  const [checkIn, setCheckIn] = useState<string>(() => addDaysISO(todayDefault, 1));
-  const [checkOut, setCheckOut] = useState<string>(() => addDaysISO(todayDefault, 2));
-  const [guestsCount, setGuestsCount] = useState<number>(2);
+  const [selectedBreakfastId, setSelectedBreakfastId] = useState<string>(
+    initialRoute.breakfastId ?? BREAKFAST_PLANS[0].id,
+  );
+  const [checkIn, setCheckIn] = useState<string>(
+    () => initialRoute.checkIn ?? addDaysISO(todayDefault, 1),
+  );
+  const [checkOut, setCheckOut] = useState<string>(
+    () => initialRoute.checkOut ?? addDaysISO(todayDefault, 2),
+  );
+  const [guestsCount, setGuestsCount] = useState<number>(initialRoute.guestsCount ?? 2);
+  const [urlBookingRef, setUrlBookingRef] = useState<string | undefined>(initialRoute.bookingRef);
 
   const [recentBookings, setRecentBookings] = useState<BookingRecord[]>([]);
+
+  const scrollToSection = useCallback((section: AppSectionId) => {
+    if (section === 'top') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    const el = document.getElementById(section);
+    el?.scrollIntoView({ behavior: 'smooth' });
+  }, []);
+
+  const navigateTo = useCallback(
+    (path: string, section: AppSectionId, replace = false) => {
+      if (typeof window === 'undefined') return;
+      const currentFull = `${window.location.pathname}${window.location.search}`;
+      if (currentFull !== path || window.location.hash) {
+        if (replace) {
+          window.history.replaceState(null, '', path);
+        } else {
+          window.history.pushState(null, '', path);
+        }
+      }
+      const parsed = parseAppUrl(
+        window.location.pathname,
+        window.location.search,
+        window.location.hash,
+      );
+      syncHeadMetadata(parsed);
+      scrollToSection(section);
+    },
+    [scrollToSection],
+  );
 
   const fetchAvailability = useCallback(async (startISO: string) => {
     setIsLoadingAvailability(true);
@@ -89,6 +140,47 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    syncHeadMetadata(initialRoute);
+    if (typeof window !== 'undefined') {
+      const targetUrl =
+        initialRoute.section === 'availability' && window.location.search
+          ? `${initialRoute.canonicalPath}${window.location.search}`
+          : initialRoute.canonicalPath;
+      if (
+        window.location.hash ||
+        `${window.location.pathname}${window.location.search}` !== targetUrl
+      ) {
+        window.history.replaceState(null, '', targetUrl);
+      }
+      if (initialRoute.section !== 'top') {
+        window.requestAnimationFrame(() => scrollToSection(initialRoute.section));
+      }
+    }
+  }, [initialRoute, scrollToSection]);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      const parsed = parseAppUrl(
+        window.location.pathname,
+        window.location.search,
+        window.location.hash,
+      );
+      if (parsed.suiteId) setSelectedRoomId(parsed.suiteId);
+      if (parsed.breakfastId) setSelectedBreakfastId(parsed.breakfastId);
+      if (parsed.checkIn && parsed.checkOut) {
+        setCheckIn(parsed.checkIn);
+        setCheckOut(parsed.checkOut);
+      }
+      if (parsed.guestsCount) setGuestsCount(parsed.guestsCount);
+      if (parsed.bookingRef) setUrlBookingRef(parsed.bookingRef);
+      syncHeadMetadata(parsed);
+      scrollToSection(parsed.section);
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [scrollToSection]);
+
+  useEffect(() => {
     let active = true;
     const init = async () => {
       try {
@@ -101,8 +193,10 @@ export default function App() {
           setBreakfastTimeSlots(data.breakfastTimeSlots);
           setSupportedBanks(data.supportedBanks);
           setStripeConfigured(data.stripeConfigured);
-          setCheckIn(addDaysISO(data.serverDate, 1));
-          setCheckOut(addDaysISO(data.serverDate, 2));
+          if (!initialRoute.checkIn || initialRoute.checkIn < data.serverDate) {
+            setCheckIn(addDaysISO(data.serverDate, 1));
+            setCheckOut(addDaysISO(data.serverDate, 2));
+          }
           await fetchAvailability(data.serverDate);
           return;
         }
@@ -117,7 +211,7 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [fetchAvailability, todayDefault]);
+  }, [fetchAvailability, initialRoute.checkIn, todayDefault]);
 
   // Real-time Server-Sent Events listener so room inventory updates live across tabs/guests
   useEffect(() => {
@@ -156,23 +250,72 @@ export default function App() {
     [availabilityByDate, rooms, stayNights],
   );
 
+  const shareStayPath = useMemo(
+    () =>
+      buildAvailabilityPath({
+        suiteId: selectedRoomId,
+        breakfastId: selectedBreakfastId,
+        checkIn,
+        checkOut,
+        guestsCount,
+      }),
+    [selectedRoomId, selectedBreakfastId, checkIn, checkOut, guestsCount],
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (window.location.pathname.startsWith('/availability')) {
+      const currentFull = `${window.location.pathname}${window.location.search}`;
+      if (currentFull !== shareStayPath) {
+        window.history.replaceState(null, '', shareStayPath);
+      }
+    }
+  }, [shareStayPath]);
+
   const scrollToAvailability = () => {
-    const el = document.getElementById('availability');
-    el?.scrollIntoView({ behavior: 'smooth' });
+    navigateTo(shareStayPath, 'availability');
   };
+
+  const handleLinkNav =
+    (path: string, section: AppSectionId) => (e: MouseEvent<HTMLAnchorElement>) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+        return;
+      }
+      e.preventDefault();
+      navigateTo(path, section);
+    };
 
   const handleSelectSuite = (roomId: string) => {
     setSelectedRoomId(roomId);
-    scrollToAvailability();
+    navigateTo(
+      buildAvailabilityPath({
+        suiteId: roomId,
+        breakfastId: selectedBreakfastId,
+        checkIn,
+        checkOut,
+        guestsCount,
+      }),
+      'availability',
+    );
   };
 
   const handleSelectBreakfast = (breakfastId: string) => {
     setSelectedBreakfastId(breakfastId);
-    scrollToAvailability();
+    navigateTo(
+      buildAvailabilityPath({
+        suiteId: selectedRoomId,
+        breakfastId,
+        checkIn,
+        checkOut,
+        guestsCount,
+      }),
+      'availability',
+    );
   };
 
   const handleBookingConfirmed = (booking: BookingRecord) => {
     setRecentBookings((prev) => [booking, ...prev]);
+    setUrlBookingRef(booking.bookingRef);
     void fetchAvailability(serverDate);
   };
 
@@ -191,7 +334,8 @@ export default function App() {
       <header className="sticky top-0 z-30 bg-[#F8F7F4]/95 backdrop-blur-sm border-b border-[#E2DFD7]">
         <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between gap-8">
           <a
-            href="#top"
+            href="/"
+            onClick={handleLinkNav('/', 'top')}
             className="font-editorial text-2xl font-semibold tracking-tight text-[#18181B] whitespace-nowrap shrink-0"
           >
             Sattvika House
@@ -202,25 +346,29 @@ export default function App() {
             className="hidden md:flex items-center gap-7 text-sm font-medium text-[#52525B]"
           >
             <a
-              href="#suites"
+              href="/suites"
+              onClick={handleLinkNav('/suites', 'suites')}
               className="hover:text-[#18181B] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
             >
               Suites
             </a>
             <a
-              href="#breakfast"
+              href="/pure-veg-breakfast"
+              onClick={handleLinkNav('/pure-veg-breakfast', 'breakfast')}
               className="hover:text-[#18181B] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
             >
               Breakfast
             </a>
             <a
-              href="#availability"
+              href="/availability"
+              onClick={handleLinkNav(shareStayPath, 'availability')}
               className="hover:text-[#18181B] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
             >
               Availability
             </a>
             <a
-              href="#my-stays"
+              href="/my-stays"
+              onClick={handleLinkNav('/my-stays', 'my-stays')}
               className="hover:text-[#18181B] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
             >
               My Stays
@@ -266,7 +414,8 @@ export default function App() {
                     Check Live Availability
                   </button>
                   <a
-                    href="#breakfast"
+                    href="/pure-veg-breakfast"
+                    onClick={handleLinkNav('/pure-veg-breakfast', 'breakfast')}
                     className="text-sm font-medium text-[#18181B] hover:text-[#1B4332] hover:underline underline-offset-4 whitespace-nowrap"
                   >
                     Explore Pure Veg Menu
@@ -551,6 +700,7 @@ export default function App() {
                   }}
                   isLoading={isLoadingAvailability}
                   lastSyncedAt={lastSyncedAt}
+                  sharePath={shareStayPath}
                 />
               </div>
 
@@ -584,6 +734,7 @@ export default function App() {
         <MyStaysSection
           recentBookings={recentBookings}
           onBookingCancelled={handleBookingCancelled}
+          initialBookingRef={urlBookingRef}
         />
       </main>
 
@@ -598,16 +749,32 @@ export default function App() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-6">
-            <a href="#suites" className="hover:text-[#18181B]">
+            <a
+              href="/suites"
+              onClick={handleLinkNav('/suites', 'suites')}
+              className="hover:text-[#18181B]"
+            >
               Suites
             </a>
-            <a href="#breakfast" className="hover:text-[#18181B]">
+            <a
+              href="/pure-veg-breakfast"
+              onClick={handleLinkNav('/pure-veg-breakfast', 'breakfast')}
+              className="hover:text-[#18181B]"
+            >
               Pure Veg Kitchen
             </a>
-            <a href="#availability" className="hover:text-[#18181B]">
+            <a
+              href="/availability"
+              onClick={handleLinkNav(shareStayPath, 'availability')}
+              className="hover:text-[#18181B]"
+            >
               Live Availability
             </a>
-            <a href="#my-stays" className="hover:text-[#18181B]">
+            <a
+              href="/my-stays"
+              onClick={handleLinkNav('/my-stays', 'my-stays')}
+              className="hover:text-[#18181B]"
+            >
               Manage Folio
             </a>
           </div>
