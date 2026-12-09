@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type MouseEvent } from 'react';
+import { Analytics } from '@vercel/analytics/react';
 import {
   BREAKFAST_PLANS,
   BREAKFAST_TIME_SLOTS,
@@ -780,6 +781,7 @@ export default function App() {
           </div>
         </div>
       </footer>
+      <Analytics />
     </div>
   );
 }
