@@ -1,0 +1,16 @@
+{
+  "rewrites": [
+    {
+      "source": "/robots.txt",
+      "destination": "/api/robots"
+    },
+    {
+      "source": "/sitemap.xml",
+      "destination": "/api/sitemap"
+    },
+    {
+      "source": "/((?!api/|src/|assets/|favicon\\.ico).*)",
+      "destination": "/index.html"
+    }
+  ]
+}

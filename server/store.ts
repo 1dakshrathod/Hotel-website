@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import {
   BREAKFAST_PLANS,
@@ -44,7 +45,9 @@ export interface CheckoutPayload {
   };
 }
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+const DATA_DIR = process.env.VERCEL
+  ? path.resolve(os.tmpdir(), 'sattvika-hotel-data')
+  : path.resolve(process.cwd(), 'data');
 const STORE_FILE = path.resolve(DATA_DIR, 'hotel-store.json');
 
 if (!STORE_FILE.startsWith(DATA_DIR + path.sep)) {
